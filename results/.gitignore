@@ -1,0 +1,13 @@
+# Ignore everything in subdirectories except .gitkeep and README.md
+stellarscope/*
+!stellarscope/README.md
+
+star_alignment_multi/*
+!star_alignment_multi/README.md
+
+fastq/*
+!fastq/README.md
+
+sra/*
+!sra/README.md
+
