@@ -2,10 +2,10 @@ name: stellarscope_protocol
 channels:
   - conda-forge
   - bioconda
-  - defaults
+  - nodefaults
 dependencies:
   - bioconda::star
   - sra-tools
   - parallel-fastq-dump
   - bioconda::stellarscope
-
+  - conda-forge::zip
