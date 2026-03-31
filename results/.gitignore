@@ -1,4 +1,8 @@
 # Ignore everything in subdirectories except .gitkeep and README.md
+
+downstream/*
+!downstream/README.md
+
 stellarscope/*
 !stellarscope/README.md
 
