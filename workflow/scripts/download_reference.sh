@@ -13,4 +13,4 @@ if [[ ! -e resources/reference_genome/star/Genome ]]; then
     echo "File not found: resources/reference_genome/$(basename $url)"
   fi
 fi
-Endogenous Retrotransposable Elements & Human Diseases Conference
+
