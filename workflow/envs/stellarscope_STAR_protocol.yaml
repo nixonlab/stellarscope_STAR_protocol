@@ -5,6 +5,7 @@ channels:
   - nodefaults
 dependencies:
   - bioconda::star
+  - bioconda::samtools
   - sra-tools
   - parallel-fastq-dump
   - bioconda::stellarscope
