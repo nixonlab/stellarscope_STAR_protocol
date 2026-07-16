@@ -192,10 +192,15 @@ STAR \
   --outTmpDir results/star_alignment_multi/hSAT/_STARtmp
 ```
 
+### STAR output directory structure:
+
 ```bash
 tree results/star_alignment_multi/hSAT/
 ```
 
+Output:
+
+```
 results/star_alignment_multi/hSAT/
 ├── Aligned.sortedByCoord.out.bam
 ├── Log.final.out
@@ -216,7 +221,7 @@ results/star_alignment_multi/hSAT/
         │   └── matrix.mtx
         ├── Summary.csv
         └── UMIperCellSorted.txt
-
+```
 
 ## Stellarscope Cellsort
 
