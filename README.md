@@ -173,7 +173,7 @@ hSAT samples alignment
 
 STAR \
   --runThreadN $(nproc --ignore=2) \
-  --genomeDir resources/reference_genome/GRCh38-2024-A_STAR_index \
+  --genomeDir resources/reference_genome/star \
   --readFilesIn \
     results/fastq/hSAT/SRR31277936_2.fastq.gz,results/fastq/hSAT/SRR31277937_2.fastq.gz \
     results/fastq/hSAT/SRR31277936_1.fastq.gz,results/fastq/hSAT/SRR31277937_1.fastq.gz \
