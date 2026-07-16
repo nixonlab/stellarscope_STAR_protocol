@@ -111,24 +111,20 @@ The FASTQ files are compressed with gzip to save disk space (approximately 20 GB
 
 ### Reference genome STAR index
 
-STAR requires a pre-built genome index for efficient read alignment. For this protocol, we use the human reference genome GRCh38 (primary assembly) with GENCODE v44 gene annotations. We have prepared this index following 10x Genomics' specifications for their CellRanger pipeline (References 2024-A).
-
-Download pre-built index
-
-We provide a pre-built STAR index on Zenodo to save time and computational resources:
+Building a STAR genome index is a time-consuming and memory-intensive step. To ensure reproducibility and save 
+computational resources, this protocol uses a pre-built index. For this protocol, we use the human reference genome 
+(GRCh38) with GENCODE v43 gene annotations, hosted as a public resource by the
+(Broad Institute)[https://console.cloud.google.com/storage/browser/gcp-public-data--broad-references].
+We have provided a convenience [script](./workflow/scripts/download_reference.sh) that handles the download and extraction:
 
 ```bash
-# Download and extract the pre-built index
-curl -L -o resources/reference_genome/GRCh38-2024-A_STAR_index.tar.gz \
-    "[ZENODO_URL]"
+# Run the script to download the pre-built index
+workflow/scripts/download_reference.sh
 
-tar -xzf resources/reference_genome/GRCh38-2024-A_STAR_index.tar.gz \
-    -C resources/reference_genome/
+# expected MD5 checksum of download: fc6a1266ff3f84b18fce26b8ed1c9c19 
 
-# Verify the download
-md5sum resources/reference_genome/GRCh38-2024-A_STAR_index.tar.gz
-# Expected: 3aa30f11187c200e35a147fc84f8dc00
-
+# See the file you have downloaded and the unpacked index
+ls resources/reference_genome
 ```
 
 
