@@ -284,7 +284,7 @@ Visualization of the top TE marker for each of three clusters on the UMAP. Each 
 shows the expression of a single TE locus, confirming that
 individual TEs carry cluster-specific transcriptional signatures.
 
-```{r te-marker-featureplot, fig.width=14, fig.height=10}
+```{r te-marker-featureplot, fig.width=14, fig.height=5}
 DefaultAssay(seurat_obj) <- "RNA"
 
 best_te <- sig_markers %>%  
