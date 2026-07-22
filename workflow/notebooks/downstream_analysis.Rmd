@@ -1,0 +1,344 @@
+---
+title: "Downstream Analysis of Stellarscope Output"
+subtitle: "Integrated Gene and TE Expression in Human Subcutaneous Adipose Tissue"
+output:
+  github_document:
+    toc: true
+    toc_depth: 3
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = normalizePath("../../"))
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = FALSE,
+  fig.width = 10, fig.height = 7,
+  fig.path = "results/downstream/figures/",
+  dpi = 150
+)
+```
+
+# Overview
+
+This notebook demonstrates downstream analysis of a merged canonical gene (CG)
+and transposable element (TE) count matrix produced by Stellarscope. Using a
+publicly available human subcutaneous adipose tissue (hSAT) snRNA-seq sample,
+we show that:
+
+1. Stellarscope output integrates with standard Seurat workflows
+2. TE expression is **locus-specific**: different loci from the same family show
+   distinct expression patterns
+3. Individual TE loci serve as **cluster markers**
+
+# Setup
+
+Load required packages. We use Seurat for single-cell analysis and patchwork
+for combining multi-panel plots.
+
+```{r load-libraries}
+library(Seurat)
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+library(patchwork)
+theme_set(theme_minimal(base_size = 12))
+```
+
+We define two helper functions used throughout the notebook: `get_label_coords`
+computes the median UMAP position of each cluster for label placement, and
+`labeled_featureplot` generates FeaturePlots with cluster labels overlaid on
+every panel, we do this because Seurat's default `FeaturePlot` does not label
+clusters.
+
+```{r helper-functions}
+get_label_coords <- function(obj, group.by = "seurat_clusters") {
+  umap_coords <- Embeddings(obj, "umap")
+  meta <- obj@meta.data
+  data.frame(
+    label = as.character(meta[[group.by]]),
+    UMAP_1 = umap_coords[, 1],
+    UMAP_2 = umap_coords[, 2]
+  ) %>%
+    group_by(label) %>%
+    summarise(UMAP_1 = median(UMAP_1), UMAP_2 = median(UMAP_2), .groups = "drop")
+}
+
+labeled_featureplot <- function(obj, features, label_df, ncol = 3,
+                                pt.size = 0.2, label.size = 2.5) {
+  plots <- lapply(features, function(f) {
+    FeaturePlot(obj, features = f, pt.size = pt.size, order = TRUE) +
+      scale_color_viridis_c() +
+      geom_text_repel(data = label_df,
+                      aes(x = UMAP_1, y = UMAP_2, label = label),
+                      size = label.size, color = "black", fontface = "bold",
+                      bg.color = "white", bg.r = 0.15,
+                      max.overlaps = 20, seed = 42,
+                      inherit.aes = FALSE) +
+      theme(plot.title = element_text(size = 10))
+  })
+  wrap_plots(plots, ncol = ncol)
+}
+```
+
+Load the Seurat object created in the previous step. This object
+contains the merged CG+TE count matrix produced by Stellarscope, with features
+annotated as either CG or TE in the feature metadata.
+
+```{r load-data}
+seurat_obj <- readRDS("results/downstream/hSAT_pseudobulk.exclusive.CGTE_seurat.rds")
+feat_meta <- seurat_obj[["RNA"]]@meta.data
+
+cat("Seurat object:", ncol(seurat_obj), "cells,", nrow(seurat_obj), "features\n")
+cat("Feature types:\n")
+print(table(feat_meta$feature_type))
+```
+
+Build separate lists of TE and CG feature names. These lists are used later to
+classify markers and subset expression matrices.
+
+```{r feature-lists}
+te_features <- feat_meta %>% filter(feature_type == "TE") %>% pull(gene_name)
+cg_features <- feat_meta %>% filter(feature_type == "CG") %>% pull(gene_name)
+cat("TE features:", length(te_features), "(all in RNA assay:",
+    sum(te_features %in% rownames(seurat_obj[["RNA"]])), ")\n")
+cat("CG features:", length(cg_features), "\n")
+```
+
+# Standard Seurat Processing with CG + TE Features
+
+Stellarscope's merged count matrix is fully compatible with standard Seurat
+workflows. Below we perform a typical processing pipeline (i.e. normalization,
+dimensionality reduction, clustering) using both CG and TE features together.
+No special handling is required for TE features.
+
+We first normalize the RNA assay with `NormalizeData`. This log-normalized
+layer is used later for plotting TE expression, since SCTransform retains only
+variable features in its corrected counts. We then apply SCTransform for
+variance-stabilized normalization, run PCA, build a shared nearest-neighbor
+graph, cluster with the Louvain algorithm, and compute a UMAP embedding.
+
+```{r normalize-sctransform}
+DefaultAssay(seurat_obj) <- "RNA"
+seurat_obj <- NormalizeData(seurat_obj)
+
+seurat_obj <- SCTransform(seurat_obj, verbose = FALSE)
+
+seurat_obj <- RunPCA(seurat_obj, verbose = FALSE)
+seurat_obj <- FindNeighbors(seurat_obj, dims = 1:30)
+seurat_obj <- FindClusters(seurat_obj, resolution = 0.5)
+seurat_obj <- RunUMAP(seurat_obj, dims = 1:30)
+```
+
+## UMAP visualization
+
+Visualize the unsupervised clusters. The UMAP was computed using both CG and TE
+features, and produces well-separated clusters consistent with expected
+biological heterogeneity in adipose tissue
+
+```{r umap-clusters, fig.width=7, fig.height=6}
+DimPlot(seurat_obj, group.by = "seurat_clusters",
+        label = TRUE, label.size = 5, pt.size = 0.3) +
+  ggtitle("Unsupervised Clustering (CG + TE Features)") +
+  theme(legend.position = "none")
+```
+
+## TE contribution to the feature space
+
+Check how many of the top variable features selected by SCTransform are TE
+loci. A substantial TE fraction indicates that TEs contribute to
+transcriptional heterogeneity across cells.
+
+```{r te-contribution}
+var_features <- VariableFeatures(seurat_obj)
+var_te <- var_features[var_features %in% te_features]
+
+cat("Variable features (SCTransform):", length(var_features), "\n")
+cat("  of which are TEs:", length(var_te), "\n")
+cat("  TE percentage:", round(100 * length(var_te) / length(var_features), 1), "%\n")
+
+if (length(var_te) > 0) {
+  cat("\nExample variable TE features:\n")
+  print(head(var_te, 20))
+}
+```
+
+# Locus-Specific TE Expression
+
+A key insight enabled by Stellarscope is that **individual TE loci from the same
+family show distinct expression patterns** across clusters. Family-level
+aggregation obscures this biologically meaningful variation.
+
+## Top expressed TE loci
+
+Rank all TE loci by total normalized expression across cells to identify the
+most abundantly expressed TEs in this dataset.
+
+```{r top-te-expression}
+DefaultAssay(seurat_obj) <- "RNA"
+te_expr <- GetAssayData(seurat_obj, assay = "RNA", layer = "data")[
+  te_features[te_features %in% rownames(seurat_obj[["RNA"]])], , drop = FALSE]
+te_total <- sort(rowSums(te_expr), decreasing = TRUE)
+
+cat("Top 20 most expressed TE loci:\n")
+print(head(te_total, 20))
+
+top_te <- names(te_total)[1:6]
+```
+
+Visualize the spatial expression of the six most expressed TE loci on the UMAP.
+Each locus shows a distinct pattern: some are broadly expressed, others are
+restricted to specific clusters.
+
+```{r featureplot-top-te, fig.width=14, fig.height=10}
+label_coords <- get_label_coords(seurat_obj)
+labeled_featureplot(seurat_obj, top_te, label_coords)
+```
+
+A Seurat DotPlot provides a complementary quantitative view, showing both the average
+expression level (color) and the fraction of cells expressing each locus (dot
+size) across all clusters.
+
+```{r dotplot-top-te, fig.width=12, fig.height=5}
+Idents(seurat_obj) <- "seurat_clusters"
+DotPlot(seurat_obj, features = top_te, assay = "RNA") +
+  coord_flip() +
+  ggtitle("Top Expressed TE Loci Across Clusters") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Locus-specific expression within a single HERV subfamily
+
+To demonstrate why resolution at the locus level matters, we compare three
+loci from the same HERVW subfamily.
+If all HERVW loci behaved identically, family-level aggregation
+would be sufficient, but they do not.
+
+```{r hervw-loci, fig.width=14, fig.height=5}
+hervw_showcase <- c("HERVW-6q24.2a", "HERVW-8q12.3b", "HERVW-10q24.1")
+labeled_featureplot(seurat_obj, hervw_showcase, label_coords)
+```
+
+```{r hervw-dotplot, fig.width=10, fig.height=4}
+DotPlot(seurat_obj, features = hervw_showcase, assay = "RNA") +
+  coord_flip() +
+  ggtitle("HERVW Subfamily: Same Family, Different Cluster Patterns") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Despite belonging to the same HERVW subfamily, these three loci show enrichment
+in distinct clusters. Aggregating them into a single "HERVW" family level count
+would collapse these distinct expression patterns into one, underscoring the
+importance of the locus-specific quantifications that Stellarscope provides.
+
+# TEs as Cluster Markers
+
+## Differential expression testing
+
+We next ask whether individual TE loci are statistically significant markers of
+clusters. We use Seurat's `FindAllMarkers` with Wilcoxon rank sum tests to
+identify genes and TEs enriched in each cluster relative to all other clusters.
+Before testing `PrepSCTFindMarkers` is used to correct the SCTransform counts
+for differences in sequencing depth across clusters.
+
+```{r find-markers}
+Idents(seurat_obj) <- "seurat_clusters"
+DefaultAssay(seurat_obj) <- "SCT"
+seurat_obj <- PrepSCTFindMarkers(seurat_obj)
+
+all_markers <- FindAllMarkers(seurat_obj, only.pos = TRUE,
+                              min.pct = 0.1, logfc.threshold = 0.25,
+                              test.use = "wilcox", verbose = FALSE)
+
+all_markers$feature_type <- ifelse(all_markers$gene %in% te_features, "TE", "CG")
+sig_markers <- all_markers %>% filter(p_val_adj < 0.05)
+
+cat("Significant markers by feature type:\n")
+print(table(sig_markers$feature_type))
+
+cat("\nTE markers per cluster:\n")
+print(sig_markers %>% filter(feature_type == "TE") %>%
+        count(cluster) %>% arrange(as.numeric(as.character(cluster))))
+```
+
+Display the top 3 TE markers for each cluster ranked by log2 fold change
+
+```{r top-te-markers}
+cat("Top 3 TE markers per cluster:\n")
+top_te_markers <- sig_markers %>%
+  filter(feature_type == "TE") %>%
+  group_by(cluster) %>%
+  slice_max(avg_log2FC, n = 3) %>%
+  ungroup()
+
+print(top_te_markers %>%
+        select(cluster, gene, avg_log2FC, pct.1, pct.2, p_val_adj) %>%
+        as.data.frame())
+```
+
+## TE marker visualization
+
+Visualization of the top TE marker for each of three clusters on the UMAP. Each panel
+shows the expression of a single TE locus, confirming that
+individual TEs carry cluster-specific transcriptional signatures.
+
+```{r te-marker-featureplot, fig.width=14, fig.height=10}
+DefaultAssay(seurat_obj) <- "RNA"
+
+best_te <- sig_markers %>%  
+  filter(feature_type == "TE") %>%  
+  group_by(cluster) %>%  
+  slice_max(avg_log2FC, n = 1) %>%  
+  ungroup() %>%  
+  distinct(gene, .keep_all = TRUE) %>%  
+  head(3)
+
+labeled_featureplot(seurat_obj, best_te$gene, label_coords, label.size = 2)  
+```
+
+A DotPlot of the top 3 TE markers per cluster provides an overview of TE marker
+specificity.
+
+```{r te-marker-dotplot, fig.width=14, fig.height=8}
+te_for_dot <- sig_markers %>%
+  filter(feature_type == "TE") %>%
+  group_by(cluster) %>%
+  slice_max(avg_log2FC, n = 3) %>%
+  ungroup()
+
+DotPlot(seurat_obj, features = unique(te_for_dot$gene), assay = "RNA") +
+  coord_flip() +
+  ggtitle("Top TE Markers per Cluster") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 9),
+        axis.text.y = element_text(size = 7))
+```
+
+Specific TE loci emerge as statistically significant markers of single-cell RNA-seq
+clusters, with effect sizes comparable to canonical gene markers.
+
+# Summary
+
+This notebook demonstrates three capabilities enabled by Stellarscope
+results:
+
+1. **Seamless integration**: The merged CG+TE count matrix works directly with
+   standard single-cell RNA-seq analysis workflows.
+
+2. **Locus-specific resolution matters**: Loci from the same TE subfamily show
+   distinct expression patterns across clusters. Family-level aggregation
+   obscures this.
+
+3. **TEs as cluster markers**: Individual TE loci are differentially expressed
+   between clusters and emerge as statistically significant markers alongside
+   canonical genes.
+
+```{r save-results}
+write.csv(sig_markers, "results/downstream/all_markers.csv", row.names = FALSE)
+saveRDS(seurat_obj, "results/downstream/hSAT_processed.rds")
+```
+
+```{r session-info}
+sessionInfo()
+```
